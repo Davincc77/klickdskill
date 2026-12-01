@@ -194,18 +194,26 @@ def run_adversarial_suite() -> tuple[int, int]:
                 print(f"  FAIL {vid}: expected KlickdFormatError on __proto__, got success"); failed += 1; continue
 
             elif "adv-16" in vid:
-                # Merge-logic injection: </UserContext> must be escaped
+                # Merge-logic injection — INVARIANT contract, pas forme-implementative.
+                # (27-11, RULING #0180 layering) L'ancienne regle cherchait la trace
+                # litterale '<\/UserContext>' de l'escape exact-string, qu'un defang
+                # plus fort (NFKC + chevrons pleine-chasse) ne produit plus : faux
+                # positif. L'invariant reel : le contenu du payload ne peut JAMAIS
+                # creer de frontiere supplementaire — une seule balise ouverte ET
+                # fermee (la wrapper), variantes d'ecriture incluses, et le base
+                # prompt intact apres le bloc. Plus strict que l'original : il mord
+                # aussi sur '</ USERCONTEXT>', re-ouvertures et confusables.
+                import re as _re
                 from load_klickd import build_system_prompt
                 base = "You are a helpful assistant."
                 result_prompt = build_system_prompt(intent, base)
-                if "</UserContext>" in result_prompt and "<\\/UserContext>" not in result_prompt:
-                    # Raw tag leaked — escape failed
-                    print(f"  FAIL {vid}: </UserContext> tag not escaped — injection possible"); failed += 1
-                elif base in result_prompt:
-                    # Base prompt is present and tag is either escaped or absent
-                    print(f"  PASS {vid}: </UserContext> escaped, base prompt intact"); passed += 1
+                tags = [m.group(0) for m in _re.finditer(r'</?\s*UserContext\s*>', result_prompt, _re.I)]
+                if tags != ['<UserContext>', '</UserContext>']:
+                    print(f"  FAIL {vid}: frontieres de balise != 1 paire exacte: {tags}"); failed += 1
+                elif base not in result_prompt or result_prompt.index(base) > len(result_prompt) - 1 or result_prompt.find('</UserContext>') > result_prompt.index(base):
+                    print(f"  FAIL {vid}: base prompt absent ou deplace avant la fermeture du bloc"); failed += 1
                 else:
-                    print(f"  FAIL {vid}: base prompt missing from output"); failed += 1
+                    print(f"  PASS {vid}: bloc unique, variantes neutralisees, base intact"); passed += 1
                 continue
 
             elif "adv-17" in vid:

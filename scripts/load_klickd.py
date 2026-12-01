@@ -329,9 +329,20 @@ def build_system_prompt(klickd_payload: dict, base_system_prompt: str) -> str:
 
     full_context = "\n\n".join(all_parts)
 
-    # Sanitize: escape any </UserContext> sequences that would break the tag boundary
-    safe = str(full_context).replace("</UserContext>", "<\\/UserContext>")
-    user_context = f"<UserContext>\n{safe}\n</UserContext>"
+    # SECURITY v4 (27-11 layering, RULING #0180) — rempart structurel, pas un filtre.
+    # L'ancien .replace('</UserContext>', ...) ne reconnaissait que la chaine EXACTE :
+    # '</ USERCONTEXT>', '< /UserContext>', homoglyphes et re-ouvertures passaient.
+    # 1) NFKC replie les variantes pleine-chasseurs/confusables vers l'ASCII ;
+    # 2) TOUT chevron est rendu en forme pleine-chasse (<,>) : aucune balise
+    #    ne peut exister dans le contenu, donc aucune frontiere ne peut etre fermee
+    #    ou rouverte — meme contre un parseur tolerant. Le sens est preserve.
+    import unicodedata as _ud, secrets as _sec
+    safe = _ud.normalize('NFKC', str(full_context))
+    safe = safe.replace('<', '\uff1c').replace('>', '\uff1e')
+    # 3) Canaire de seance : if it ever echoes out of this session, the context block
+    #    leaked or overrode — tripwire for the host/runtime, not a wall.
+    canary = 'KLICKD-CANARY-' + _sec.token_hex(8)
+    user_context = f"<UserContext>\n{safe}\n[{canary}]\n</UserContext>"
     # klickd context FIRST (§12 — highest authority), base prompt follows
     return f"{user_context}\n\n---\n\n{base_system_prompt}"
 
