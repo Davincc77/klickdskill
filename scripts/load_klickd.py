@@ -341,7 +341,15 @@ def build_system_prompt(klickd_payload: dict, base_system_prompt: str) -> str:
     #    ou rouverte — meme contre un parseur tolerant. Le sens est preserve.
     import unicodedata as _ud, secrets as _sec
     safe = _ud.normalize('NFKC', str(full_context))
-    safe = safe.replace('<', '\uff1c').replace('>', '\uff1e')
+    # PORTEE CHIRURGICALE (RAIL #0190 : le pleine-chasse global detuisait les
+    # comparaisons legitimes 'a < b') : seules les sequences SEMBLABLES A DES
+    # BALISES sont neutralisees — (1) paires completes <tag...>, (2) ouvrentures
+    # orphelines '</x', '<x', '<!x' (les parseurs tolerants les ferment). Un '<'
+    # nu (math, prose) survit integralement : sens ET structure du texte preserve.
+    import re as _re
+    safe = _re.sub(r'<\s*/?\s*[A-Za-z!][^<>]*>',
+                   lambda m: '\uff1c' + m.group(0)[1:-1] + '\uff1e', safe)
+    safe = _re.sub(r'<(?\s*/?\s*[A-Za-z!])', '\uff1c', safe) if False else _re.sub(r'<(?=\s*/?\s*[A-Za-z!])', '\uff1c', safe)
     # 3) Canaire de seance : if it ever echoes out of this session, the context block
     #    leaked or overrode — tripwire for the host/runtime, not a wall.
     canary = 'KLICKD-CANARY-' + _sec.token_hex(8)
@@ -511,37 +519,64 @@ def load_klickd(filepath: str, passphrase: str, memory_dir: str = "~/.klickd/mem
         )
     payload["_resolved_memory_path"] = str(resolved)
 
-    # --- v4 provenance : verification de signature + TOFU (fail-LOUD sur
-    # signature invalide — c'est une alerte d'integrite, pas un detail).
+    # --- v4 provenance : signature (fail-LOUD) puis TOFU (fail-SOFT total).
+    # Deux portees distinctes (PROBE #0191 P1, RAIL #0190) : une signature
+    # invalide est une alerte d'integrite qui DOIT lever ; un pin-store illisible,
+    # corrompu ou ecrit en concurrent ne DOIT JAMAIS changer l'issue d'une
+    # lecture valide, ni offrir un re-pin silencieux (corrompu = pas de re-epingle).
     sig_blk = envelope.get("signature")
     label = "UNSIGNED"
+    kid = None
     if sig_blk:
         import base64 as _b64, hashlib as _hl
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
         try:
             _pub = _b64.b64decode(sig_blk["public_key"])
             Ed25519PublicKey.from_public_bytes(_pub).verify(_b64.b64decode(sig_blk["sig"]), plaintext)
-            kid = _hl.sha256(_pub).hexdigest()[:8]
-            if sig_blk.get("key_id") and sig_blk["key_id"] != kid:
-                raise KlickdAuthError("KLICKD_E_SIGNATURE: key_id ne correspond pas a la clef publique")
-            label = "OWNER-SIGNED verified"
-            try:
-                from pathlib import Path as _P
-                store = _P.home() / ".klickd" / "trusted_keys.json"
-                pins = json.loads(store.read_text()) if store.exists() else {}
-                dom = envelope.get("domain", "general")
-                if dom in pins and pins[dom] != kid:
-                    label = f"SIGNED KEY-DIVERGENT (pinned {pins[dom]}, found {kid})"
-                else:
-                    pins[dom] = kid
-                    store.parent.mkdir(parents=True, exist_ok=True)
-                    store.write_text(json.dumps(pins, indent=1))
-            except OSError:
-                pass  # le pin-store ne doit jamais bloquer une lecture legitime
-        except KlickdAuthError:
-            raise
         except Exception:
             raise KlickdAuthError("KLICKD_E_SIGNATURE: signature de provenance invalide pour ces octets")
+        kid = _hl.sha256(_pub).hexdigest()[:8]
+        if sig_blk.get("key_id") and sig_blk["key_id"] != kid:
+            raise KlickdAuthError("KLICKD_E_SIGNATURE: key_id ne correspond pas a la clef publique")
+        label = "OWNER-SIGNED verified"
+    try:
+        import os as _os, tempfile as _tf
+        from pathlib import Path as _P
+        store = _P.home() / ".klickd" / "trusted_keys.json"
+        pins, store_ok = {}, True
+        if store.exists():
+            try:
+                pins = json.loads(store.read_text())
+                if not isinstance(pins, dict):
+                    store_ok = False; pins = {}
+            except Exception:
+                store_ok = False; pins = {}
+        dom = envelope.get("domain", "general")
+        if kid and store_ok:
+            if dom in pins and pins[dom] != kid:
+                label = f"SIGNED KEY-DIVERGENT (pinned {pins[dom]}, found {kid})"
+            else:
+                pins[dom] = kid
+                tmp = None
+                try:
+                    store.parent.mkdir(parents=True, exist_ok=True)
+                    fd, tmp = _tf.mkstemp(dir=str(store.parent), prefix=".trusted_keys.", suffix=".tmp")
+                    with _os.fdopen(fd, "w") as fh:
+                        fh.write(json.dumps(pins, indent=1))
+                    _os.replace(tmp, store)
+                    tmp = None
+                except OSError:
+                    pass
+                finally:
+                    if tmp:
+                        try: _os.unlink(tmp)
+                        except OSError: pass
+        elif kid and not store_ok:
+            label += " + PIN-STORE ILISIBLE (TOFU non verifie, re-pin refuse)"
+        elif not kid and store_ok and dom in pins:
+            label = f"UNSIGNED (domaine attendu signe, clef epinglee {pins[dom]})"
+    except Exception:
+        pass
     payload["_provenance"] = label
 
     return payload
