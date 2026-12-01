@@ -245,6 +245,7 @@ def save_klickd(
     passphrase: str,
     domain: str = "general",
     filepath: str = None,
+    signing_seed: str = None,  # base64 de graine ed25519 ; optionnel (v4 provenance)
     argon2_m: int = _ARGON2_M,
     argon2_t: int = _ARGON2_T,
     argon2_p: int = _ARGON2_P,
@@ -363,6 +364,22 @@ def save_klickd(
         "cipher":         cipher_block,
         "ciphertext":     ciphertext_b64,
     }
+
+    # --- v4 provenance (opt-in) : signature ed25519 sur les octets EXACTS du
+    # plaintext. Champ OPTIONNEL hors AAD : les vieilles enveloppes restent valides
+    # (clause d'interoperabilite), la signature se verifie par elle-meme.
+    if signing_seed:
+        import base64 as _b64, hashlib as _hl
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+        _pk = Ed25519PrivateKey.from_private_bytes(_b64.b64decode(signing_seed))
+        _pub = _pk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+        envelope["signature"] = {
+            "algo": "ed25519",
+            "public_key": _b64.b64encode(_pub).decode("ascii"),
+            "key_id": _hl.sha256(_pub).hexdigest()[:8],
+            "sig": _b64.b64encode(_pk.sign(plaintext)).decode("ascii"),
+        }
 
     # --- resolve output path ------------------------------------------------
     if filepath is None:

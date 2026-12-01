@@ -198,6 +198,9 @@ def build_system_prompt(klickd_payload: dict, base_system_prompt: str) -> str:
     else:
         combined = prefs or instr
 
+    prov_label = klickd_payload.get("_provenance") or "UNSIGNED"
+    combined = f"[provenance: {prov_label}]\n{combined}" if combined else f"[provenance: {prov_label}]"
+
     # --- v3.2 NEW FIELD HANDLING ---
     extra_parts = []
 
@@ -507,6 +510,39 @@ def load_klickd(filepath: str, passphrase: str, memory_dir: str = "~/.klickd/mem
             f"KLICKD_E_FORMAT: memory_dir must be under home directory, got {resolved}"
         )
     payload["_resolved_memory_path"] = str(resolved)
+
+    # --- v4 provenance : verification de signature + TOFU (fail-LOUD sur
+    # signature invalide — c'est une alerte d'integrite, pas un detail).
+    sig_blk = envelope.get("signature")
+    label = "UNSIGNED"
+    if sig_blk:
+        import base64 as _b64, hashlib as _hl
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+        try:
+            _pub = _b64.b64decode(sig_blk["public_key"])
+            Ed25519PublicKey.from_public_bytes(_pub).verify(_b64.b64decode(sig_blk["sig"]), plaintext)
+            kid = _hl.sha256(_pub).hexdigest()[:8]
+            if sig_blk.get("key_id") and sig_blk["key_id"] != kid:
+                raise KlickdAuthError("KLICKD_E_SIGNATURE: key_id ne correspond pas a la clef publique")
+            label = "OWNER-SIGNED verified"
+            try:
+                from pathlib import Path as _P
+                store = _P.home() / ".klickd" / "trusted_keys.json"
+                pins = json.loads(store.read_text()) if store.exists() else {}
+                dom = envelope.get("domain", "general")
+                if dom in pins and pins[dom] != kid:
+                    label = f"SIGNED KEY-DIVERGENT (pinned {pins[dom]}, found {kid})"
+                else:
+                    pins[dom] = kid
+                    store.parent.mkdir(parents=True, exist_ok=True)
+                    store.write_text(json.dumps(pins, indent=1))
+            except OSError:
+                pass  # le pin-store ne doit jamais bloquer une lecture legitime
+        except KlickdAuthError:
+            raise
+        except Exception:
+            raise KlickdAuthError("KLICKD_E_SIGNATURE: signature de provenance invalide pour ces octets")
+    payload["_provenance"] = label
 
     return payload
 
