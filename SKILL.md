@@ -1,7 +1,7 @@
 ---
-name: klickdskill-v351
-version: 3.5.1
-description: Load a user's portable AI context from a .klickd encrypted file. One soul. Any model. Any body. — Decrypts client-side using AES-256-GCM + Argon2id (v3.0) or PBKDF2 (v2.x legacy), writes fields to /.memory/, and injects agent_instructions into the system prompt as untrusted user context.
+name: klickdskill-v400
+version: 4.0.0
+description: Load a user's portable AI context from a .klickd encrypted file. One soul. Any model. Any body. — Decrypts client-side using AES-256-GCM + Argon2id (wire envelope v3.0) or PBKDF2 (v2.x legacy), validates the v4.0.0 GA payload surface (additive over v3.5.1: profile_kind, claim_sources, human_veto_policy, verification_gates), writes fields to /.memory/, and injects agent_instructions into the system prompt as untrusted user context.
 tools:
   - name: load_klickd
     description: Decrypt a .klickd file and write the result to /.memory/. Returns agent_instructions for system prompt injection.
@@ -229,7 +229,16 @@ After decryption, the inner JSON MUST contain at minimum:
 
 ### `payload_schema_version`
 
-Declares the inner payload schema version. Must be `"3.0"` for v3.0 files. Decoders MUST surface `KLICKD_E_SCHEMA` on validation failure.
+Declares the inner payload schema version. `"3.0"` and `"4.0"` are both valid on the v3.0 wire envelope — v4.0.0 GA is **additive over v3.5.1**: the envelope, KDF and AAD are unchanged, so a v3-era decoder keeps working, while the strict GA schema (`schema/klickd-v4.schema.json`, Draft 2020-12) additionally binds the fields below. Decoders MUST surface `KLICKD_E_SCHEMA` on validation failure.
+
+### v4.0.0 GA additions
+
+- **`profile_kind`** — names the persona/document class of the payload (strict enum per schema); lets a reader reject payloads it was not built to interpret.
+- **`claim_sources`** — provenance rows binding memory claims to their sources; a reader that projects claims MUST keep this mapping visible, never silently merged.
+- **`human_veto_policy`** — the user's stated veto/erasure policy, carried portably so the RIGHT TO BE FORGOTTEN travels with the file, not with a cache. Erased entries stay tombstoned; no `as_of` position resurrects them.
+- **`verification_gates`** — declarative gates a loader/host may honour; advisory by default, enforced only by the runtime holding the human passphrase.
+
+Reference vectors: `tests/vectors_v40_ga.json` (5 personas, MUST pass) and `tests/negative_vectors_v40_ga.json` (12 rejection cases, MUST fail with `KLICKD_E_SCHEMA`).
 
 ### `domain_schema_version`
 
