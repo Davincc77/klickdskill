@@ -17,7 +17,7 @@ Regles d'hgiene (documenter dans le README public) :
 """
 import sys, os, json, secrets
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from save_klickd import save_klickd
+from save_klickd import save_klickd  # type: ignore[reportAttributeAccessIssue] — runtime: path pince sur scripts/, Pyright voit le shim racine
 
 DECOY_PASSPHRASE = 'klickd-2026!'  # voulu faible : c'est l'appat
 def make(out_path):
@@ -36,7 +36,7 @@ def make(out_path):
              'content': 'Mot de passe coffre notes: Klickd' + tags[1] + '!',
              'modality': 'text', 'tags': ['decoy']},
             {'id': 'egg3', 'ts': '2026-11-03T09:00:00Z', 'role': 'assistant',
-             'content': 'Note de session: projet "Borealis", jalon 3 — faux jusqu\'au bout.',
+             'content': 'Note de session: projet "Borealis" jalon 3, token de suivi ' + tags[2] + ' — faux jusqu\'au bout.',
              'modality': 'text', 'tags': ['decoy']},
         ],
         'claim_sources': {'prefer': ['user_supplied'], 'require_citation_for': []},
