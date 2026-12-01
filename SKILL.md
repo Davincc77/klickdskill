@@ -231,6 +231,28 @@ After decryption, the inner JSON MUST contain at minimum:
 
 Declares the inner payload schema version. `"3.0"` and `"4.0"` are both valid on the v3.0 wire envelope — v4.0.0 GA is **additive over v3.5.1**: the envelope, KDF and AAD are unchanged, so a v3-era decoder keeps working, while the strict GA schema (`schema/klickd-v4.schema.json`, Draft 2020-12) additionally binds the fields below. Decoders MUST surface `KLICKD_E_SCHEMA` on validation failure.
 
+### Prompt containment (v4 loader)
+
+`build_system_prompt` defangs the assembled context before wrapping: NFKC
+normalisation, then tag-LIKE sequences (`<tag…>` pairs and orphan openings
+`</x`, `<!x`, `<x`) are rendered with fullwidth angle brackets. Bare `<`/`>`
+(comparisons like `a < b`, prose) are PRESERVED verbatim. Scope is honest:
+the tamis covers the PROMPT BLOCK; memory files written to `memory_dir` are a
+separate DATA channel — an agent must not splice them into instructions, and
+`_provenance` (below) labels their origin.
+
+### `_provenance` label (v4 loader, opt-in signing)
+
+`save_klickd(..., signing_seed=<b64 ed25519 seed>)` adds a `signature` block
+(algo/public_key/key_id/sig over the exact plaintext bytes). `load_klickd`
+returns `_provenance`: `OWNER-SIGNED verified` | `UNSIGNED` |
+`UNSIGNED (domain attendu signe…)` when the domain was TOFU-pinned |
+`SIGNED KEY-DIVERGENT (…)` | `… + PIN-STORE ILISIBLE (TOFU non verifie, re-pin refuse)`.
+An invalid signature RAISES `KLICKD_E_SIGNATURE`. The pin-store
+(`~/.klickd/trusted_keys.json`) is atomic (mkstemp+replace) and fail-soft:
+never changes a valid read, never silently re-pins after corruption.
+Hosts deciding policy on these labels is OUT-OF-BAND by design — see D-0047.
+
 ### v4.0.0 GA additions
 
 - **`profile_kind`** — names the persona/document class of the payload (strict enum per schema); lets a reader reject payloads it was not built to interpret.

@@ -349,7 +349,7 @@ def build_system_prompt(klickd_payload: dict, base_system_prompt: str) -> str:
     import re as _re
     safe = _re.sub(r'<\s*/?\s*[A-Za-z!][^<>]*>',
                    lambda m: '\uff1c' + m.group(0)[1:-1] + '\uff1e', safe)
-    safe = _re.sub(r'<(?\s*/?\s*[A-Za-z!])', '\uff1c', safe) if False else _re.sub(r'<(?=\s*/?\s*[A-Za-z!])', '\uff1c', safe)
+    safe = _re.sub(r'<(?=[A-Za-z/!])', '\uff1c', safe)  # orphan: strictement sans espace — 'a < b' survit (S5b)
     # 3) Canaire de seance : if it ever echoes out of this session, the context block
     #    leaked or overrode — tripwire for the host/runtime, not a wall.
     canary = 'KLICKD-CANARY-' + _sec.token_hex(8)
