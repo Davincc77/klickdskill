@@ -358,7 +358,7 @@ def build_system_prompt(klickd_payload: dict, base_system_prompt: str) -> str:
     return f"{user_context}\n\n---\n\n{base_system_prompt}"
 
 
-def load_klickd(filepath: str, passphrase: str, memory_dir: str = "~/.klickd/memory/") -> dict:
+def load_klickd(filepath: str, passphrase: str, memory_dir: str = "~/.klickd/memory/", require_signed: bool = False) -> dict:
     """
     Decrypt a .klickd file and return the plaintext payload as a dict.
 
@@ -578,6 +578,13 @@ def load_klickd(filepath: str, passphrase: str, memory_dir: str = "~/.klickd/mem
     except Exception:
         pass
     payload["_provenance"] = label
+    # D-0047-C (RULING #0200) : le defaut etiquette, l'appel peut exiger.
+    # require_signed=True = mode strict par le runtime : toute provenance qui
+    # n'est pas "OWNER-SIGNED verified" leve un refus NOMME (jamais un crash).
+    if require_signed and not label.startswith("OWNER-SIGNED verified"):
+        raise KlickdAuthError(
+            f"KLICKD_E_UNSIGNED: require_signed actif et provenance = {label!r}"
+        )
 
     return payload
 

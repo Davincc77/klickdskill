@@ -251,7 +251,7 @@ returns `_provenance`: `OWNER-SIGNED verified` | `UNSIGNED` |
 An invalid signature RAISES `KLICKD_E_SIGNATURE`. The pin-store
 (`~/.klickd/trusted_keys.json`) is atomic (mkstemp+replace) and fail-soft:
 never changes a valid read, never silently re-pins after corruption.
-Hosts deciding policy on these labels is OUT-OF-BAND by design — see D-0047.
+Hosts deciding policy on these labels is OUT-OF-BAND by design — see D-0047. Per D-0047-C: `load_klickd(..., require_signed=True)` is the opt-in strict mode — any final label other than `OWNER-SIGNED verified` raises `KLICKD_E_UNSIGNED`; the default remains label-only.
 
 ### v4.0.0 GA additions
 
