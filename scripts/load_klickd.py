@@ -525,58 +525,16 @@ def load_klickd(filepath: str, passphrase: str, memory_dir: str = "~/.klickd/mem
     # corrompu ou ecrit en concurrent ne DOIT JAMAIS changer l'issue d'une
     # lecture valide, ni offrir un re-pin silencieux (corrompu = pas de re-epingle).
     sig_blk = envelope.get("signature")
-    label = "UNSIGNED"
     kid = None
-    if sig_blk:
-        import base64 as _b64, hashlib as _hl
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-        try:
-            _pub = _b64.b64decode(sig_blk["public_key"])
-            Ed25519PublicKey.from_public_bytes(_pub).verify(_b64.b64decode(sig_blk["sig"]), plaintext)
-        except Exception:
-            raise KlickdAuthError("KLICKD_E_SIGNATURE: signature de provenance invalide pour ces octets")
-        kid = _hl.sha256(_pub).hexdigest()[:8]
-        if sig_blk.get("key_id") and sig_blk["key_id"] != kid:
-            raise KlickdAuthError("KLICKD_E_SIGNATURE: key_id ne correspond pas a la clef publique")
-        label = "OWNER-SIGNED verified"
-    try:
-        import os as _os, tempfile as _tf
-        from pathlib import Path as _P
-        store = _P.home() / ".klickd" / "trusted_keys.json"
-        pins, store_ok = {}, True
-        if store.exists():
-            try:
-                pins = json.loads(store.read_text())
-                if not isinstance(pins, dict):
-                    store_ok = False; pins = {}
-            except Exception:
-                store_ok = False; pins = {}
-        dom = envelope.get("domain", "general")
-        if kid and store_ok:
-            if dom in pins and pins[dom] != kid:
-                label = f"SIGNED KEY-DIVERGENT (pinned {pins[dom]}, found {kid})"
-            else:
-                pins[dom] = kid
-                tmp = None
-                try:
-                    store.parent.mkdir(parents=True, exist_ok=True)
-                    fd, tmp = _tf.mkstemp(dir=str(store.parent), prefix=".trusted_keys.", suffix=".tmp")
-                    with _os.fdopen(fd, "w") as fh:
-                        fh.write(json.dumps(pins, indent=1))
-                    _os.replace(tmp, store)
-                    tmp = None
-                except OSError:
-                    pass
-                finally:
-                    if tmp:
-                        try: _os.unlink(tmp)
-                        except OSError: pass
-        elif kid and not store_ok:
-            label += " + PIN-STORE ILISIBLE (TOFU non verifie, re-pin refuse)"
-        elif not kid and store_ok and dom in pins:
-            label = f"UNSIGNED (domaine attendu signe, clef epinglee {pins[dom]})"
-    except Exception:
-        pass
+    # RULING #0220 (Vince via Klicky, #649, 3 dec. 20:39 CET) : en v5 la couche
+    # provenance est DESACTIVEE — Ed25519 et le TOFU sont repousses en v6, sans
+    # exception. La signature eventuellement presente reste VISIBLE dans le
+    # label (jamais retiree en silence, RAIL #0190) mais n'est pas verifiee ;
+    # aucun acces, aucune ecriture dans ~/.klickd/ (effet de bord RAIL #0190
+    # atomise par sa desactivation meme en v5). require_signed devient
+    # structurellement inexigible : refus NOMME, pas un crash.
+    label = ("signature presente mais ignoree (v5: provenance desactivee, RULING #0220)"
+             if sig_blk else "UNSIGNED")
     payload["_provenance"] = label
     # D-0047-C (RULING #0200) : le defaut etiquette, l'appel peut exiger.
     # require_signed=True = mode strict par le runtime : toute provenance qui

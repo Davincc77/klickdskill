@@ -38,34 +38,38 @@ def store_put(obj_or_raw):
     open(STORE, 'w').write(obj_or_raw if isinstance(obj_or_raw, str) else json.dumps(obj_or_raw))
 
 try:
-    # 1. P1 PROBE : pin-store corrompu = fail-soft, pas de KLICKD_E_SIGNATURE malignome
+    # RULING #0220 (v5) : provenance DESACTIVEE — les invariants tests sont
+    # la VISIBILITE de la signature sans verification, l'ABSENCE totale d'effet
+    # de bord sur ~/.klickd/, et le refus NOMME de require_signed.
+    # 1. signature presente -> label 'ignoree', lecture OK, zero ecriture store
     if os.path.exists(STORE): os.remove(STORE)
     fp, _ = capsule(signed=True, domain='p1')
-    store_put('{"p1": ')  # JSON tronque
     lab = load_klickd(fp, K, memory_dir=mem)['_provenance']
-    ok('S1 pin corrompu: read passe + label ILISIBLE, pas de re-pin', 'PIN-STORE ILISIBLE' in lab and 'divergent' not in lab)
-    ok('S1b aucun re-epinglage silencieux', json.dumps(load_klickd(fp, K, memory_dir=mem)['_provenance']) == json.dumps(lab) and open(STORE).read() == '{"p1": ')
+    ok('S1 sig presente -> label ignoree (v5), lecture OK', 'ignoree' in lab and 'RULING #0220' in lab)
+    ok('S1b aucun ecriture ~/.klickd (TOFU desactive)', not os.path.exists(STORE))
 
-    # 2. TOFU divergent nomme (sans refus) + atomique
-    store_put({'p2': 'deadbeef'})
-    fp2, _ = capsule(signed=True, domain='p2')
-    lab2 = load_klickd(fp2, K, memory_dir=mem)['_provenance']
-    ok('S2 KEY-DIVERGENT nomme, lecture OK', 'KEY-DIVERGENT' in lab2)
-    ok('S2b pin non ecrase apres divergence', json.load(open(STORE))['p2'] == 'deadbeef')
+    # 2. pin-store corrompu laisse integralement indifferent (plus de lecture du tout)
+    store_put('{"p2": ')  # JSON tronque, volontairement illisible
+    lab2 = load_klickd(fp, K, memory_dir=mem)['_provenance']
+    ok('S2 pin-store corrompu sans effet (v5)', lab2 == lab and open(STORE).read() == '{"p2": ')
 
-    # 3. degrade : domaine epingle, fichier non signe -> label attendu-signe
-    store_put({'p3': 'cafe1234'})
+    # 3. capsule non signee -> UNSIGNED simple
     fp3, _ = capsule(signed=False, domain='p3')
     lab3 = load_klickd(fp3, K, memory_dir=mem)['_provenance']
-    ok('S3 degrade signale par label', lab3.startswith('UNSIGNED (domaine attendu signe'))
+    ok('S3 non-signe = UNSIGNED', lab3 == 'UNSIGNED')
 
-    # 4. signature invalide = LOUD
-    fp4, _ = capsule(signed=True, domain='p4')
-    env = json.load(open(fp4)); s = env['signature']['sig']; env['signature']['sig'] = s[:-4] + ('AAAA' if not s.endswith('AAAA') else 'BBBB')
+    # 4. signature tamponnee = ignoree visible (la detection est v6) ;
+    #    require_signed leve un refus NOMME dans les trois cas, jamais un crash.
+    env = json.load(open(fp)); s = env['signature']['sig']; env['signature']['sig'] = s[:-4] + ('AAAA' if not s.endswith('AAAA') else 'BBBB')
     fp4b = os.path.join(tmp, 'p4-tamper.klickd'); json.dump(env, open(fp4b, 'w'))
-    try:
-        load_klickd(fp4b, K, memory_dir=mem); ok('S4 tamper sig leve', False)
-    except KlickdAuthError: ok('S4 tamper sig -> KLICKD_E_SIGNATURE', True)
+    lab4 = load_klickd(fp4b, K, memory_dir=mem)['_provenance']
+    ok('S4a tamper visible mais ignore (v5)', 'ignoree' in lab4)
+    for name, path in (('signee', fp), ('non-signee', fp3), ('tamponnee', fp4b)):
+        try:
+            load_klickd(path, K, memory_dir=mem, require_signed=True)
+            ok(f'S4b require_signed refuse ({name})', False)
+        except KlickdAuthError as e:
+            ok(f'S4b require_signed refuse ({name})', 'KLICKD_E_UNSIGNED' in str(e))
 
     # 5. defang chirurgical : balises tuees, maths survive, resume_trigger tamise
     pl = {'agent_instructions':'si a < b alors <div class="x"> et c > d',
