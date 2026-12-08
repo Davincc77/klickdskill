@@ -526,7 +526,7 @@ def load_klickd(filepath: str, passphrase: str, memory_dir: str = "~/.klickd/mem
     # lecture valide, ni offrir un re-pin silencieux (corrompu = pas de re-epingle).
     sig_blk = envelope.get("signature")
     kid = None
-    # RULING #0220 (Vince via Klicky, #649, 3 dec. 20:39 CET) : en v5 la couche
+    # RULING #0220 (Vince via modèle LLM, #649, 3 dec. 20:39 CET) : en v5 la couche
     # provenance est DESACTIVEE — Ed25519 et le TOFU sont repousses en v6, sans
     # exception. La signature eventuellement presente reste VISIBLE dans le
     # label (jamais retiree en silence, RAIL #0190) mais n'est pas verifiee ;
