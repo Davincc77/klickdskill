@@ -755,7 +755,7 @@ Key rules:
 - `integrity_warning: true` is always written FIRST, before any other field, regardless of mode
   > **Example (fictional) — N-0719 [RECO]:** The envelope fails its tag check; integrity_warning true is written as the very first line before domain, resume trigger, anything else.
 - In `selective` mode, fields not in `priority_fields` and not in §28.8.1 guaranteed list are DROPPED
-  > **Example (fictional) — N-0720 [RECO]:** In selective mode with priority_fields state, the agent keeps the guaranteed fields (mood included), then state, and drops only a non-priority, non-guaranteed field such as the knowledge.mastered list; no invented filler is added for it.
+  > **Example (fictional) — N-0720 [RECO]:** In selective mode with priority_fields state, the agent keeps the guaranteed fields (mood included), then state, and drops only a non-priority, non-guaranteed field such as the milestones line; no invented filler is added for it.
 - In `aggressive` mode, ONLY the 7 guaranteed fields (§28.8.1) are included — `priority_fields` is ignored
   > **Example (fictional) — N-0721 [RECO]:** In aggressive mode the agent emits only the 7 guaranteed fields; Sam's priority_fields entry mood is ignored by design.
 - Total length: min 60 chars, recommended 100–200 chars, hard cap 300 chars
@@ -774,7 +774,7 @@ Key rules:
 5. If `hard_limit: <N>min` → keep entire response within that time budget
    > **Example (fictional) — N-0730 [OBLIG]:** Noor's handoff says hard_limit 20min; Agent B keeps the whole answer to what fits in a 20-minute study slot and trims the extras.
 6. Resume from `resume:` field — not from the raw question alone
-   > **Example (fictional) — N-0731 [OBLIG]:** The handoff resume line reads continue with problem 4 of the fractions set; when Alex only types any ideas?, Agent B resumes problem 4 instead of answering the raw question cold.
+   > **Example (fictional) — N-0731 [OBLIG]:** The handoff resume line reads continue with problem 4 of the fractions set, then check the sign rule for inequalities; when Alex only types any ideas?, Agent B resumes from that resume line instead of answering the raw question cold.
 7. Pre-empt known `errors:` patterns in the response
    > **Example (fictional) — N-0732 [OBLIG]:** The handoff lists the error pattern forgets to flip the inequality sign; Agent B points this out in its first worked example before Chris can fall into it.
 
